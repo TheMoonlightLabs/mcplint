@@ -815,6 +815,167 @@ function toSarif(report, artifactUri = 'mcp-tools.json') {
 
 
 /**
+ * Zero-dependency x402 v2 HTTP-402 + timing-safe Stripe API-key gate for mcplint.
+ * Derived from https://github.com/TheMoonlightLabs/x402-paygate
+ */
+
+const DEFAULT_FACILITATOR_URL = 'https://x402.org/facilitator';
+const DEFAULT_NETWORK = 'eip155:84532';
+const DEFAULT_USDC_BASE_SEPOLIA = '0x036CbD53842c5426634e7929541eC2318f3dCF7e';
+const MAX_SIG_HEADER_BYTES = 16 * 1024;
+const PAYGATE_FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
+function timingSafeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const ba = encoder.encode(a);
+  const bb = encoder.encode(b);
+  let diff = ba.length ^ bb.length;
+  const max = Math.max(ba.length, bb.length);
+  for (let i = 0; i < max; i++) {
+    diff |= (i < ba.length ? ba[i] : 0) ^ (i < bb.length ? bb[i] : 0);
+  }
+  return diff === 0;
+}
+
+function utf8ToBase64(str) {
+  const bytes = encoder.encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function parsePaymentSignature(headerValue) {
+  if (typeof headerValue !== 'string' || headerValue.trim().length === 0) {
+    return { ok: false, error: 'Missing PAYMENT-SIGNATURE header' };
+  }
+  if (headerValue.length > MAX_SIG_HEADER_BYTES) {
+    return { ok: false, error: `PAYMENT-SIGNATURE exceeds ${MAX_SIG_HEADER_BYTES} bytes` };
+  }
+  try {
+    const bin = atob(headerValue.trim());
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const parsed = JSON.parse(decoder.decode(bytes), (k, v) => (PAYGATE_FORBIDDEN_KEYS.has(k) ? undefined : v));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, error: 'PAYMENT-SIGNATURE must decode to a JSON object' };
+    }
+    if (parsed.x402Version !== 1 && parsed.x402Version !== 2) {
+      return { ok: false, error: 'Unsupported x402Version' };
+    }
+    if (typeof parsed.scheme !== 'string' || typeof parsed.network !== 'string' || !parsed.payload || typeof parsed.payload !== 'object') {
+      return { ok: false, error: 'Malformed x402 payment payload' };
+    }
+    return { ok: true, payload: parsed };
+  } catch (err) {
+    return { ok: false, error: `Invalid PAYMENT-SIGNATURE: ${err.message}` };
+  }
+}
+
+function buildWellKnownX402(env = {}) {
+  const payTo = env.PAY_TO_ADDRESS || '0x0000000000000000000000000000000000000000';
+  const network = env.X402_NETWORK || DEFAULT_NETWORK;
+  const facilitator = env.X402_FACILITATOR_URL || DEFAULT_FACILITATOR_URL;
+  return {
+    x402Version: 2,
+    service: 'mcplint',
+    version: '0.1.0',
+    repo: 'https://github.com/TheMoonlightLabs/mcplint',
+    facilitator,
+    ownerConfigured: payTo !== '0x0000000000000000000000000000000000000000',
+    rails: {
+      x402: { enabled: true, network, asset: DEFAULT_USDC_BASE_SEPOLIA, facilitator },
+      stripe: { enabled: true, authHeaders: ['X-API-Key', 'Authorization: Bearer <key>'] }
+    },
+    resources: [
+      {
+        route: 'POST /api/batch',
+        description: 'Batch MCP tool-schema lint & poisoning audit (up to 50 toolsets per request)',
+        scheme: 'exact',
+        network,
+        asset: DEFAULT_USDC_BASE_SEPOLIA,
+        maxAmountRequired: '2000',
+        priceDisplay: '$0.002 USDC',
+        payTo
+      }
+    ]
+  };
+}
+
+async function authorizeBatchRequest(request, env = {}, fetchImpl = globalThis.fetch) {
+  // 1. Timing-safe Stripe / Owner API-Key rail
+  const keys = (env.MCPLINT_API_KEYS || '').split(',').map((k) => k.trim()).filter(Boolean);
+  const auth = request.headers.get('authorization') || '';
+  const apiKey = request.headers.get('x-api-key') || (auth.startsWith('Bearer ') ? auth.slice(7).trim() : '');
+  if (apiKey && keys.some((k) => timingSafeEqual(apiKey, k))) {
+    return { ok: true, rail: 'api_key' };
+  }
+
+  // 2. x402 v2 challenge & facilitator verification
+  const payTo = env.PAY_TO_ADDRESS || '0x0000000000000000000000000000000000000000';
+  const network = env.X402_NETWORK || DEFAULT_NETWORK;
+  const facilitator = env.X402_FACILITATOR_URL || DEFAULT_FACILITATOR_URL;
+  const requirement = {
+    scheme: 'exact',
+    network,
+    asset: DEFAULT_USDC_BASE_SEPOLIA,
+    payTo,
+    maxAmountRequired: '2000',
+    resource: request.url,
+    description: 'Batch MCP tool-schema lint & poisoning audit (up to 50 toolsets)',
+    maxTimeoutSeconds: 60
+  };
+  const challengeBody = {
+    x402Version: 2,
+    error: 'Payment Required',
+    accepts: [requirement],
+    discovery: '/.well-known/x402'
+  };
+  const headerValue = utf8ToBase64(JSON.stringify(challengeBody));
+
+  const sigHdr = request.headers.get('payment-signature');
+  if (sigHdr) {
+    const parsed = parsePaymentSignature(sigHdr);
+    if (!parsed.ok) {
+      return { ok: false, status: 402, body: { ...challengeBody, invalidReason: parsed.error }, headerValue };
+    }
+    try {
+      const res = await fetchImpl(`${facilitator.replace(/\/+$/, '')}/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          x402Version: parsed.payload.x402Version,
+          paymentPayload: parsed.payload,
+          paymentRequirements: requirement
+        })
+      });
+      const data = res.ok ? await res.json() : null;
+      if (data?.isValid) {
+        return { ok: true, rail: 'x402', payer: data.payer || null };
+      }
+      return {
+        ok: false,
+        status: 402,
+        body: { ...challengeBody, invalidReason: data?.invalidReason || 'Facilitator rejected payment' },
+        headerValue
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        status: 402,
+        body: { ...challengeBody, invalidReason: `Facilitator unreachable: ${err.message}` },
+        headerValue
+      };
+    }
+  }
+
+  return { ok: false, status: 402, body: challengeBody, headerValue };
+}
+
+
+/**
  * Cloudflare Worker HTTP handler for mcplint.
  * Imported by tests and bundled into worker/dist.mjs via scripts/build-worker.mjs.
  */
@@ -822,23 +983,27 @@ function toSarif(report, artifactUri = 'mcp-tools.json') {
 
 
 
+
 const MAX_BODY_BYTES = 256 * 1024; // 256 KiB
+const MAX_BATCH_ITEMS = 50;
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key, PAYMENT-SIGNATURE',
+  'Access-Control-Expose-Headers': 'PAYMENT-REQUIRED, PAYMENT-RESPONSE',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer'
 };
 
-function jsonResponse(data, status = 200) {
+function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data, null, 2), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      ...CORS_HEADERS
+      ...CORS_HEADERS,
+      ...extraHeaders
     }
   });
 }
@@ -859,7 +1024,7 @@ async function readBoundedJson(request) {
   }
 }
 
-async function handleRequest(request) {
+async function handleRequest(request, env = {}, fetchImpl = globalThis.fetch) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
 
@@ -873,8 +1038,12 @@ async function handleRequest(request) {
       service: 'mcplint',
       version: '0.1.0',
       repo: 'https://github.com/TheMoonlightLabs/mcplint',
-      endpoints: ['GET /api/health', 'GET /api/rules', 'POST /api/lint', 'POST /api/fix']
+      endpoints: ['GET /api/health', 'GET /api/rules', 'GET /.well-known/x402', 'POST /api/lint', 'POST /api/fix', 'POST /api/batch']
     });
+  }
+
+  if (request.method === 'GET' && path === '/.well-known/x402') {
+    return jsonResponse(buildWellKnownX402(env), 200);
   }
 
   if (request.method === 'GET' && path === '/api/rules') {
@@ -917,12 +1086,51 @@ async function handleRequest(request) {
     return jsonResponse(fixed, 200);
   }
 
+  if (request.method === 'POST' && path === '/api/batch') {
+    const parsed = await readBoundedJson(request);
+    if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+
+    const auth = await authorizeBatchRequest(request, env, fetchImpl);
+    if (!auth.ok) {
+      return jsonResponse(auth.body, auth.status, { 'PAYMENT-REQUIRED': auth.headerValue });
+    }
+
+    const body = parsed.data;
+    if (!body || !Array.isArray(body.items) || body.items.length === 0) {
+      return jsonResponse({ ok: false, error: 'Request must include a non-empty items array.' }, 400);
+    }
+    if (body.items.length > MAX_BATCH_ITEMS) {
+      return jsonResponse({ ok: false, error: `Batch exceeds maximum of ${MAX_BATCH_ITEMS} items.` }, 400);
+    }
+
+    const results = body.items.map((item, idx) => {
+      const targets = Array.isArray(item?.targets) ? item.targets : ['all'];
+      const payload = item && typeof item === 'object' && item.payload !== undefined ? item.payload : item;
+      const report = lintToolset(payload, { targets });
+      return {
+        id: item?.id ?? `item-${idx + 1}`,
+        ok: report.ok,
+        report
+      };
+    });
+
+    const passed = results.filter((r) => r.ok && (r.report?.summary?.errors ?? 0) === 0).length;
+    return jsonResponse({
+      ok: true,
+      rail: auth.rail,
+      count: results.length,
+      passed,
+      failed: results.length - passed,
+      results
+    }, 200);
+  }
+
   return jsonResponse({ ok: false, error: 'Not found' }, 404);
 }
 
 const __default_export = {
-  async fetch(request) {
-    return handleRequest(request);
+  async fetch(request, env) {
+    return handleRequest(request, env);
   }
 };
 
