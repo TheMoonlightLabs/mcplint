@@ -335,20 +335,41 @@
       return;
     }
 
-    els.diagnosticsList.innerHTML = "";
+    els.diagnosticsList.textContent = "";
     filtered.forEach((d) => {
       const card = document.createElement("article");
-      card.className = `diag-card sev-${d.severity}`;
-      card.innerHTML = `
-        <div class="diag-top">
-          <div class="diag-meta">
-            <span class="rule-id">${d.ruleId}</span>
-            <span class="cat-tag">${d.category}</span>
-          </div>
-          <span class="diag-path">${d.path || "$"}</span>
-        </div>
-        <p class="diag-msg">${d.message}</p>
-      `;
+      card.className = `diag-card sev-${String(d.severity || "info").replace(/[^a-z]/g, "")}`;
+
+      const top = document.createElement("div");
+      top.className = "diag-top";
+
+      const meta = document.createElement("div");
+      meta.className = "diag-meta";
+
+      const ruleSpan = document.createElement("span");
+      ruleSpan.className = "rule-id";
+      ruleSpan.textContent = String(d.ruleId || "");
+
+      const catSpan = document.createElement("span");
+      catSpan.className = "cat-tag";
+      catSpan.textContent = String(d.category || "");
+
+      meta.appendChild(ruleSpan);
+      meta.appendChild(catSpan);
+
+      const pathSpan = document.createElement("span");
+      pathSpan.className = "diag-path";
+      pathSpan.textContent = String(d.path || "$");
+
+      top.appendChild(meta);
+      top.appendChild(pathSpan);
+
+      const msgP = document.createElement("p");
+      msgP.className = "diag-msg";
+      msgP.textContent = String(d.message || "");
+
+      card.appendChild(top);
+      card.appendChild(msgP);
       if (typeof d.applyFix === "function") {
         const fixBox = document.createElement("div");
         fixBox.className = "fix-box";
