@@ -331,24 +331,52 @@
 
     const filtered = activeFilter === "all" ? diags : diags.filter((d) => d.category === activeFilter);
     if (filtered.length === 0) {
-      els.diagnosticsList.innerHTML = `<div class="empty-state"><p>No ${activeFilter === "all" ? "" : activeFilter + " "}issues found.</p></div>`;
+      els.diagnosticsList.replaceChildren();
+      const emptyDiv = document.createElement("div");
+      emptyDiv.className = "empty-state";
+      const emptyP = document.createElement("p");
+      emptyP.textContent = `No ${activeFilter === "all" ? "" : activeFilter + " "}issues found.`;
+      emptyDiv.appendChild(emptyP);
+      els.diagnosticsList.appendChild(emptyDiv);
       return;
     }
 
-    els.diagnosticsList.innerHTML = "";
+    els.diagnosticsList.replaceChildren();
     filtered.forEach((d) => {
       const card = document.createElement("article");
-      card.className = `diag-card sev-${d.severity}`;
-      card.innerHTML = `
-        <div class="diag-top">
-          <div class="diag-meta">
-            <span class="rule-id">${d.ruleId}</span>
-            <span class="cat-tag">${d.category}</span>
-          </div>
-          <span class="diag-path">${d.path || "$"}</span>
-        </div>
-        <p class="diag-msg">${d.message}</p>
-      `;
+      const safeSev = ["error", "warn", "info"].includes(d.severity) ? d.severity : "info";
+      card.className = `diag-card sev-${safeSev}`;
+
+      const top = document.createElement("div");
+      top.className = "diag-top";
+
+      const meta = document.createElement("div");
+      meta.className = "diag-meta";
+
+      const ruleSpan = document.createElement("span");
+      ruleSpan.className = "rule-id";
+      ruleSpan.textContent = String(d.ruleId ?? "");
+
+      const catSpan = document.createElement("span");
+      catSpan.className = "cat-tag";
+      catSpan.textContent = String(d.category ?? "");
+
+      meta.appendChild(ruleSpan);
+      meta.appendChild(catSpan);
+
+      const pathSpan = document.createElement("span");
+      pathSpan.className = "diag-path";
+      pathSpan.textContent = String(d.path || "$");
+
+      top.appendChild(meta);
+      top.appendChild(pathSpan);
+
+      const msgP = document.createElement("p");
+      msgP.className = "diag-msg";
+      msgP.textContent = String(d.message ?? "");
+
+      card.appendChild(top);
+      card.appendChild(msgP);
       if (typeof d.applyFix === "function") {
         const fixBox = document.createElement("div");
         fixBox.className = "fix-box";
