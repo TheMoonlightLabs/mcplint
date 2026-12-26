@@ -157,8 +157,11 @@ function scanStringForSecurity(str, path, toolName, findings) {
     );
   }
 
+  // Strip invisible Unicode / BiDi control characters before pattern matching to prevent obfuscation bypasses
+  const normalized = cleanString(str);
+
   for (const re of POISON_PATTERNS) {
-    const m = str.match(re);
+    const m = normalized.match(re);
     if (m) {
       findings.push(
         makeFinding(
@@ -173,7 +176,7 @@ function scanStringForSecurity(str, path, toolName, findings) {
   }
 
   for (const re of SECRET_PATTERNS) {
-    if (re.test(str)) {
+    if (re.test(normalized)) {
       findings.push(
         makeFinding(
           'SEC-004',
@@ -487,12 +490,15 @@ function cleanString(s) {
   return s.replace(new RegExp(HIDDEN_UNICODE_RE.source, 'g'), '');
 }
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 function fixSchemaNode(node, target, depth = 0) {
   if (!node || typeof node !== 'object' || depth > MAX_DEPTH) return node;
   if (Array.isArray(node)) return node.map((item) => fixSchemaNode(item, target, depth + 1));
 
   const out = {};
   for (const [k, v] of Object.entries(node)) {
+    if (FORBIDDEN_KEYS.has(k)) continue;
     if (target === 'gemini' && GEMINI_UNSUPPORTED_KEYS.has(k)) continue;
     if (typeof v === 'string') {
       out[k] = cleanString(v);
