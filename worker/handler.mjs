@@ -6,24 +6,28 @@
 import { lintToolset, fixToolset } from '../src/engine.mjs';
 import { listRules } from '../src/rules.mjs';
 import { toSarif } from '../src/sarif.mjs';
+import { buildWellKnownX402, authorizeBatchRequest } from '../src/paygate.mjs';
 
 export const MAX_BODY_BYTES = 256 * 1024; // 256 KiB
+export const MAX_BATCH_ITEMS = 50;
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key, PAYMENT-SIGNATURE',
+  'Access-Control-Expose-Headers': 'PAYMENT-REQUIRED, PAYMENT-RESPONSE',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer'
 };
 
-function jsonResponse(data, status = 200) {
+function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data, null, 2), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      ...CORS_HEADERS
+      ...CORS_HEADERS,
+      ...extraHeaders
     }
   });
 }
@@ -44,7 +48,7 @@ async function readBoundedJson(request) {
   }
 }
 
-export async function handleRequest(request) {
+export async function handleRequest(request, env = {}, fetchImpl = globalThis.fetch) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
 
@@ -58,8 +62,12 @@ export async function handleRequest(request) {
       service: 'mcplint',
       version: '0.1.0',
       repo: 'https://github.com/TheMoonlightLabs/mcplint',
-      endpoints: ['GET /health', 'GET /api/health', 'GET /api/rules', 'POST /api/lint', 'POST /api/fix']
+      endpoints: ['GET /api/health', 'GET /api/rules', 'GET /.well-known/x402', 'POST /api/lint', 'POST /api/fix', 'POST /api/batch']
     });
+  }
+
+  if (request.method === 'GET' && path === '/.well-known/x402') {
+    return jsonResponse(buildWellKnownX402(env), 200);
   }
 
   if (request.method === 'GET' && path === '/api/rules') {
@@ -102,11 +110,50 @@ export async function handleRequest(request) {
     return jsonResponse(fixed, 200);
   }
 
+  if (request.method === 'POST' && path === '/api/batch') {
+    const parsed = await readBoundedJson(request);
+    if (!parsed.ok) return jsonResponse({ ok: false, error: parsed.error }, parsed.status);
+
+    const auth = await authorizeBatchRequest(request, env, fetchImpl);
+    if (!auth.ok) {
+      return jsonResponse(auth.body, auth.status, { 'PAYMENT-REQUIRED': auth.headerValue });
+    }
+
+    const body = parsed.data;
+    if (!body || !Array.isArray(body.items) || body.items.length === 0) {
+      return jsonResponse({ ok: false, error: 'Request must include a non-empty items array.' }, 400);
+    }
+    if (body.items.length > MAX_BATCH_ITEMS) {
+      return jsonResponse({ ok: false, error: `Batch exceeds maximum of ${MAX_BATCH_ITEMS} items.` }, 400);
+    }
+
+    const results = body.items.map((item, idx) => {
+      const targets = Array.isArray(item?.targets) ? item.targets : ['all'];
+      const payload = item && typeof item === 'object' && item.payload !== undefined ? item.payload : item;
+      const report = lintToolset(payload, { targets });
+      return {
+        id: item?.id ?? `item-${idx + 1}`,
+        ok: report.ok,
+        report
+      };
+    });
+
+    const passed = results.filter((r) => r.ok && (r.report?.summary?.errors ?? 0) === 0).length;
+    return jsonResponse({
+      ok: true,
+      rail: auth.rail,
+      count: results.length,
+      passed,
+      failed: results.length - passed,
+      results
+    }, 200);
+  }
+
   return jsonResponse({ ok: false, error: 'Not found' }, 404);
 }
 
 export default {
-  async fetch(request) {
-    return handleRequest(request);
+  async fetch(request, env) {
+    return handleRequest(request, env);
   }
 };
