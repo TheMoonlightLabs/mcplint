@@ -22,6 +22,7 @@ const parts = [
   stripImportsExports(fs.readFileSync(path.join(root, 'src/rules.mjs'), 'utf8')),
   stripImportsExports(fs.readFileSync(path.join(root, 'src/engine.mjs'), 'utf8')),
   stripImportsExports(fs.readFileSync(path.join(root, 'src/sarif.mjs'), 'utf8')),
+  stripImportsExports(fs.readFileSync(path.join(root, 'src/paygate.mjs'), 'utf8')),
   stripImportsExports(fs.readFileSync(path.join(root, 'worker/handler.mjs'), 'utf8')),
   'export default __default_export;'
 ];
