@@ -1,0 +1,93 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "mcplint API",
+    "version": "0.1.0",
+    "description": "Zero-dependency MCP & AI tool-schema linter, tool-poisoning security auditor, and OpenAI/Anthropic/Gemini compatibility checker.",
+    "license": {
+      "name": "MIT",
+      "url": "https://github.com/TheMoonlightLabs/mcplint/blob/master/LICENSE"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://an-devon-mcplint.moonlightlabs.workers.dev",
+      "description": "Public Cloudflare Worker"
+    }
+  ],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "summary": "Health check and endpoint directory",
+        "responses": {
+          "200": { "description": "Service is healthy" }
+        }
+      }
+    },
+    "/api/rules": {
+      "get": {
+        "summary": "List all built-in lint and security rules",
+        "responses": {
+          "200": { "description": "Rule catalog" }
+        }
+      }
+    },
+    "/api/lint": {
+      "post": {
+        "summary": "Lint an MCP or AI tool-schema payload",
+        "parameters": [
+          {
+            "name": "target",
+            "in": "query",
+            "schema": { "type": "string", "example": "openai,anthropic,gemini" }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["json", "sarif"], "default": "json" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Lint report (JSON or SARIF 2.1.0)" },
+          "400": { "description": "Invalid JSON body" },
+          "413": { "description": "Payload exceeds 256 KiB limit" },
+          "422": { "description": "Unprocessable tool payload" }
+        }
+      }
+    },
+    "/api/fix": {
+      "post": {
+        "summary": "Auto-fix tool schemas for a target provider",
+        "parameters": [
+          {
+            "name": "target",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["openai", "anthropic", "gemini"], "default": "openai" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Auto-fixed toolset payload" },
+          "400": { "description": "Invalid JSON body" },
+          "413": { "description": "Payload exceeds 256 KiB limit" },
+          "422": { "description": "Unprocessable tool payload" }
+        }
+      }
+    }
+  }
+}
