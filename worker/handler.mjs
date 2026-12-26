@@ -58,7 +58,7 @@ export async function handleRequest(request) {
       service: 'mcplint',
       version: '0.1.0',
       repo: 'https://github.com/TheMoonlightLabs/mcplint',
-      endpoints: ['GET /api/health', 'GET /api/rules', 'POST /api/lint', 'POST /api/fix']
+      endpoints: ['GET /health', 'GET /api/health', 'GET /api/rules', 'POST /api/lint', 'POST /api/fix']
     });
   }
 
