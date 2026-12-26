@@ -52,7 +52,7 @@ export async function handleRequest(request) {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
 
-  if (request.method === 'GET' && (path === '/' || path === '/api/health')) {
+  if (request.method === 'GET' && (path === '/' || path === '/health' || path === '/api/health')) {
     return jsonResponse({
       ok: true,
       service: 'mcplint',
