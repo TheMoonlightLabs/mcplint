@@ -97,7 +97,7 @@ export async function authorizeBatchRequest(request, env = {}, fetchImpl = globa
     return { ok: true, rail: 'api_key' };
   }
 
-  // 2. x402 v2 challenge & facilitator verification
+  // 2. x402 v2 challenge & facilitator verification + settlement
   const payTo = env.PAY_TO_ADDRESS || '0x0000000000000000000000000000000000000000';
   const network = env.X402_NETWORK || DEFAULT_NETWORK;
   const facilitator = env.X402_FACILITATOR_URL || DEFAULT_FACILITATOR_URL;
@@ -137,7 +137,33 @@ export async function authorizeBatchRequest(request, env = {}, fetchImpl = globa
       });
       const data = res.ok ? await res.json() : null;
       if (data?.isValid) {
-        return { ok: true, rail: 'x402', payer: data.payer || null };
+        const settleRes = await fetchImpl(`${facilitator.replace(/\/+$/, '')}/settle`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            x402Version: parsed.payload.x402Version,
+            paymentPayload: parsed.payload,
+            paymentRequirements: requirement
+          })
+        });
+        const settleData = settleRes.ok ? await settleRes.json() : null;
+        if (settleRes.ok && settleData?.success !== false) {
+          return {
+            ok: true,
+            rail: 'x402',
+            payer: data.payer || settleData?.payer || null,
+            transaction: settleData?.transaction || null
+          };
+        }
+        return {
+          ok: false,
+          status: 402,
+          body: {
+            ...challengeBody,
+            invalidReason: settleData?.errorReason || 'Facilitator failed to settle payment'
+          },
+          headerValue
+        };
       }
       return {
         ok: false,
