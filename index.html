@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>mcplint — MCP &amp; AI Tool-Schema Linter &amp; Security Auditor</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">mcplint</span>
+      <span class="brand-sub">MCP &amp; AI Tool-Schema Linter · Poisoning Auditor · Provider Compat</span>
+    </div>
+    <div class="api-bar">
+      <label for="worker-url" class="sr-only">Worker API URL</label>
+      <input id="worker-url" type="url" placeholder="Optional Worker API URL (uses built-in engine if blank)" />
+      <span id="engine-status" class="status-pill status-local">Built-in Engine</span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="pane pane-input" aria-label="Schema Input">
+      <div class="pane-header">
+        <h2>Tool Schema Input</h2>
+        <div class="actions">
+          <label class="btn btn-ghost btn-sm" for="file-upload">Upload JSON</label>
+          <input id="file-upload" type="file" accept=".json,application/json" hidden />
+          <button id="btn-format" class="btn btn-ghost btn-sm" type="button">Format</button>
+          <button id="btn-clear" class="btn btn-ghost btn-sm" type="button">Clear</button>
+        </div>
+      </div>
+
+      <div class="presets" role="group" aria-label="Sample Presets">
+        <span class="presets-label">Presets:</span>
+        <button class="chip" data-preset="clean" type="button">Clean MCP Tool</button>
+        <button class="chip" data-preset="poisoned" type="button">Poisoned Description</button>
+        <button class="chip" data-preset="openaiStrict" type="button">OpenAI Strict Fail</button>
+        <button class="chip" data-preset="gemini" type="button">Gemini Unsupported</button>
+        <button class="chip" data-preset="ergonomics" type="button">Poor Ergonomics</button>
+      </div>
+
+      <div class="editor-wrap">
+        <textarea id="schema-input" spellcheck="false" aria-label="MCP Tool JSON Schema"></textarea>
+      </div>
+
+      <div class="pane-footer">
+        <span id="json-status" class="json-status ok">Valid JSON</span>
+        <button id="btn-lint" class="btn btn-primary" type="button">Lint &amp; Audit (Ctrl+Enter)</button>
+      </div>
+    </section>
+
+    <section class="pane pane-results" aria-label="Lint Results">
+      <div class="pane-header">
+        <h2>Audit &amp; Fix Workbench</h2>
+        <button id="btn-fix-all" class="btn btn-accent btn-sm" type="button" disabled>Apply All Safe Fixes</button>
+      </div>
+
+      <div id="summary-bar" class="summary-bar hidden">
+        <div class="counts">
+          <span class="badge badge-error"><strong id="count-error">0</strong> Errors</span>
+          <span class="badge badge-warn"><strong id="count-warn">0</strong> Warnings</span>
+          <span class="badge badge-info"><strong id="count-info">0</strong> Info</span>
+        </div>
+        <div id="risk-badge" class="risk-badge">Clean</div>
+      </div>
+
+      <div id="compat-matrix" class="compat-matrix hidden" aria-label="Provider Compatibility Matrix">
+        <div class="compat-card" data-provider="mcp">
+          <span class="compat-name">MCP Spec</span>
+          <span class="compat-state" id="compat-mcp">—</span>
+        </div>
+        <div class="compat-card" data-provider="openai">
+          <span class="compat-name">OpenAI Strict</span>
+          <span class="compat-state" id="compat-openai">—</span>
+        </div>
+        <div class="compat-card" data-provider="anthropic">
+          <span class="compat-name">Anthropic</span>
+          <span class="compat-state" id="compat-anthropic">—</span>
+        </div>
+        <div class="compat-card" data-provider="gemini">
+          <span class="compat-name">Gemini</span>
+          <span class="compat-state" id="compat-gemini">—</span>
+        </div>
+      </div>
+
+      <div class="filter-tabs" role="tablist" aria-label="Filter diagnostics by category">
+        <button class="tab active" data-filter="all" type="button" role="tab">All</button>
+        <button class="tab" data-filter="security" type="button" role="tab">Security</button>
+        <button class="tab" data-filter="compatibility" type="button" role="tab">Compatibility</button>
+        <button class="tab" data-filter="schema" type="button" role="tab">Schema</button>
+        <button class="tab" data-filter="ergonomics" type="button" role="tab">Ergonomics</button>
+      </div>
+
+      <div id="diagnostics-list" class="diagnostics-list">
+        <div class="empty-state">
+          <p>Paste an MCP tool definition or select a preset, then click <strong>Lint &amp; Audit</strong>.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
