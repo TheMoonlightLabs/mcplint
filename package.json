@@ -1,0 +1,25 @@
+{
+  "name": "mcplint",
+  "version": "0.1.0",
+  "description": "Zero-dependency MCP & AI tool-schema linter, tool-poisoning security auditor, and OpenAI/Anthropic/Gemini compatibility checker.",
+  "type": "module",
+  "bin": {
+    "mcplint": "./bin/mcplint.mjs"
+  },
+  "exports": {
+    ".": "./src/engine.mjs",
+    "./rules": "./src/rules.mjs",
+    "./sarif": "./src/sarif.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TheMoonlightLabs/mcplint"
+  }
+}
